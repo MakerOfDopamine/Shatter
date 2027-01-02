@@ -1,5 +1,6 @@
 let GLASS_hold_start = Date.now()
-let GLASS_hit_size = 0.0001 // m^2, circular, centered on the hit point
+let GLASS_hit_size = 0.01 // m^2, circular, centered on the hit point
+let GLASS_held_down = false
 const SCREEN_SCALE = window.innerHeight / window.innerWidth
 
 const TEST_CANVAS = document.getElementById("example-canvas")
@@ -9,13 +10,20 @@ const ctx = TEST_CANVAS.getContext("2d")
 // The glass is 1 meter horizontally and SCREEN_SCALE meters vertically
 
 function _draw(x, y) {
-    //ctx.fillStyle = "black";
+    ctx.fillStyle = "black";
     ctx.fillRect(Math.round(x * window.innerWidth), Math.round(y * window.innerWidth), 2, 2)
+}
+
+function _line(x1, y1, x2, y2) {
+    ctx.beginPath();
+    ctx.moveTo(Math.round(x1 * window.innerWidth), Math.round(y1 * window.innerWidth))
+    ctx.lineTo(Math.round(x2 * window.innerWidth), Math.round(y2 * window.innerWidth))
+    ctx.stroke()
 }
 
 function impulse(t) {
     // Calculate impulse for hit time t seconds (tune this) in Newton-seconds
-    return Math.sqrt(t + 0.0001)
+    return Math.min(0.01 * t * t, 1)
 }
 
 function GLASS_hit_at(x, y, imp) {
@@ -29,7 +37,6 @@ function GLASS_hit_at(x, y, imp) {
     }
 
     // Dots
-    let _amt_dots_current = 0
     const VERTICES = []
     const RING_SCALING_CONST = 1.92
     const RINGS = Math.max(1, Math.floor(Math.log(PRESSURE + 1) / Math.log(RING_SCALING_CONST ** 2)))
@@ -49,14 +56,80 @@ function GLASS_hit_at(x, y, imp) {
         }
     }
 
+    // Draw voronoi cells
+    let POLYGONS = []
+    for (let p = 0; p < VERTICES.length; p++) {
+        let polygon_this_point = [
+            [0, 0],
+            [1, 0],
+            [1, SCREEN_SCALE],
+            [0, SCREEN_SCALE]
+        ]
+
+        let P = VERTICES[p]
+        for (let q = 0; q < VERTICES.length; q++) {
+            if (q != p) {
+                let Q = VERTICES[q]
+                let M = [(P[0] + Q[0]) / 2, (P[1] + Q[1]) / 2]
+                
+                let ds = []
+                let new_poly = []
+                for (let V of polygon_this_point) {
+                    let diff0 = [V[0] - M[0], V[1] - M[1]]
+                    let diff1 = [Q[0] - P[0], Q[1] - P[1]]
+
+                    ds.push(diff0[0] * diff1[0] + diff0[1] * diff1[1])
+                }
+
+                for (let d = 0; d < (polygon_this_point.length); d++) {
+                    let da = ds[d]
+                    let db = ds[(d+1)%(polygon_this_point.length)]
+                    let AP = da <= 0
+                    let BP = db <= 0
+
+                    // wtf is a crossing point
+                    let CROSS = [
+                        polygon_this_point[d][0] + (polygon_this_point[(d+1)%(polygon_this_point.length)][0] - polygon_this_point[d][0]) * da / (da - db),
+                        polygon_this_point[d][1] + (polygon_this_point[(d+1)%(polygon_this_point.length)][1] - polygon_this_point[d][1]) * da / (da - db),
+                    ]
+                    if (AP) {
+                        new_poly.push(polygon_this_point[d])
+                        if (!BP) {
+                            new_poly.push(CROSS)
+                        }
+                    } else {
+                        if (BP) {
+                            new_poly.push(CROSS)
+                        }
+                    }
+                }
+
+                polygon_this_point = new_poly
+            }
+        }
+
+        POLYGONS.push([polygon_this_point[0], polygon_this_point[1]])
+    }
+
+    // delete this later
+    console.log(POLYGONS.flat(2).filter(Number.isNaN).length)
+    for (let poly of POLYGONS) {
+        //alert(poly)
+        for (let d = 0; d < poly.length; d++) {
+            _line(poly[d][0], poly[d][1], poly[(d+1)%(poly.length)][0], poly[(d+1)%(poly.length)][1])
+        }
+    }
+
     alert("Finished drawing")
 }
 
 document.addEventListener("pointerdown", (e) => {
     GLASS_hold_start = Date.now()
+    GLASS_held_down = true
 })
 
 document.addEventListener("pointerup", (e) => {
+    GLASS_held_down = false
     GLASS_hit_at(e.x, e.y, impulse((Date.now() - GLASS_hold_start) / 1000))
 })
 
@@ -66,3 +139,12 @@ const scaleCheck = setInterval(() => {
         document.body.style.overflow = "hidden"
     }
 }, 100)
+
+const impulse_spinner = setInterval(() => {
+    if (GLASS_held_down) {
+        document.getElementById("impulse-bar").style.display = "inline"
+        document.getElementById("impulse-bar-inner").style.width = `${Math.round(impulse((Date.now() - GLASS_hold_start) / 1000) * 100)}%`
+    } else {
+        document.getElementById("impulse-bar").style.display = "none"
+    }
+}, 50)
