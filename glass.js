@@ -1,5 +1,5 @@
 let GLASS_hold_start = Date.now()
-let GLASS_hit_size = 0.01 // m^2, circular, centered on the hit point
+let GLASS_hit_size = 0.0001 // m^2, circular, centered on the hit point
 let GLASS_held_down = false
 const SCREEN_SCALE = window.innerHeight / window.innerWidth
 
@@ -10,7 +10,6 @@ const ctx = TEST_CANVAS.getContext("2d")
 // The glass is 1 meter horizontally and SCREEN_SCALE meters vertically
 
 function _draw(x, y) {
-    ctx.fillStyle = "black";
     ctx.fillRect(Math.round(x * window.innerWidth), Math.round(y * window.innerWidth), 2, 2)
 }
 
@@ -23,7 +22,7 @@ function _line(x1, y1, x2, y2) {
 
 function impulse(t) {
     // Calculate impulse for hit time t seconds (tune this) in Newton-seconds
-    return Math.min(0.01 * t * t, 1)
+    return Math.min(0.1 * t * t, 1)
 }
 
 function GLASS_hit_at(x, y, imp) {
@@ -40,21 +39,39 @@ function GLASS_hit_at(x, y, imp) {
     const VERTICES = []
     const RING_SCALING_CONST = 1.92
     const RINGS = Math.max(1, Math.floor(Math.log(PRESSURE + 1) / Math.log(RING_SCALING_CONST ** 2)))
-    const DOTS_PER_RING = 50
+    const DOTS_PER_RING = 40
     const SCALE = TOOL_RADIUS // could change this later but apparently this is correct
     const JITTER = 0.4
 
+    const SPOKE_SPACING = []
+    for (let pt = 0; pt < DOTS_PER_RING; pt++) {
+        SPOKE_SPACING.push(2 * Math.PI * pt / DOTS_PER_RING + Math.random() * (JITTER / 20) - (JITTER / 40))
+    }
+
     for (let r = 0; r < RINGS; r++) {
-        let DOTS_THIS_RING = Math.round(DOTS_PER_RING * (0.8 + Math.random() * 0.4))
-        for (let pt = 0; pt < DOTS_THIS_RING; pt++) {
+        for (let pt = 0; pt < DOTS_PER_RING; pt++) {
             VERTICES.push([
-                SCALE * ((RING_SCALING_CONST ** (r + Math.random() * JITTER - (JITTER / 2))) * Math.cos(2 * Math.PI * pt / DOTS_THIS_RING + Math.random() * JITTER - (JITTER / 2)) + Math.random() * JITTER - (JITTER / 2)) + (x / window.innerWidth),
-                SCALE * ((RING_SCALING_CONST ** (r + Math.random() * JITTER - (JITTER / 2))) * Math.sin(2 * Math.PI * pt / DOTS_THIS_RING + Math.random() * JITTER - (JITTER / 2)) + Math.random() * JITTER - (JITTER / 2)) + (y / window.innerWidth)
+                SCALE * ((RING_SCALING_CONST ** (r + Math.random() * JITTER - (JITTER / 2))) * Math.cos(SPOKE_SPACING[pt]) + Math.random() * JITTER - (JITTER / 2)) + (x / window.innerWidth),
+                SCALE * ((RING_SCALING_CONST ** (r + Math.random() * JITTER - (JITTER / 2))) * Math.sin(SPOKE_SPACING[pt]) + Math.random() * JITTER - (JITTER / 2)) + (y / window.innerWidth)
             ])
 
-            _draw(VERTICES[VERTICES.length - 1][0], VERTICES[VERTICES.length - 1][1])
+            //_draw(VERTICES[VERTICES.length - 1][0], VERTICES[VERTICES.length - 1][1])
         }
     }
+
+    const REACH = 2 * SCALE * RING_SCALING_CONST ** RINGS
+    // Arcane bullshittery to make the cracks not too big
+    ctx.save()
+    ctx.beginPath()
+    ctx.arc(x, y, Math.round(REACH * window.innerWidth), 0, 2 * Math.PI)
+    ctx.clip()
+
+    // make the cracks realistic (sort of)
+    const grad = ctx.createRadialGradient(x, y, 0, x, y, Math.round(REACH * window.innerWidth))
+    grad.addColorStop(0, "#000000ff")
+    grad.addColorStop(0.25, "#000000bf")
+    grad.addColorStop(1, "#00000000")
+    ctx.strokeStyle = grad
 
     // Draw voronoi cells
     let POLYGONS = []
@@ -67,6 +84,7 @@ function GLASS_hit_at(x, y, imp) {
         ]
 
         let P = VERTICES[p]
+        console.log(p, polygon_this_point.length, JSON.stringify(polygon_this_point))
         for (let q = 0; q < VERTICES.length; q++) {
             if (q != p) {
                 let Q = VERTICES[q]
@@ -108,18 +126,18 @@ function GLASS_hit_at(x, y, imp) {
             }
         }
 
-        POLYGONS.push([polygon_this_point[0], polygon_this_point[1]])
+        POLYGONS.push([...polygon_this_point])
     }
 
     // delete this later
-    console.log(POLYGONS.flat(2).filter(Number.isNaN).length)
     for (let poly of POLYGONS) {
-        //alert(poly)
+        console.log("poly", poly)
         for (let d = 0; d < poly.length; d++) {
             _line(poly[d][0], poly[d][1], poly[(d+1)%(poly.length)][0], poly[(d+1)%(poly.length)][1])
         }
     }
 
+    ctx.restore()
     alert("Finished drawing")
 }
 
